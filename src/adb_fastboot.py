@@ -122,14 +122,15 @@ class AdbService:
             self.logger.exception("AdbService.run", exc)
             return CommandResult(exit_code=1, stdout="", stderr=f"Failed to start ADB process: {exc}")
 
-    def list_devices(self) -> Tuple[List[str], List[str], List[str]]:
-        """Returns (authorized_serials, unauthorized_serials, offline_serials)."""
+    def list_devices(self) -> Tuple[List[str], List[str], List[str], List[str]]:
+        """Returns (authorized_serials, unauthorized_serials, offline_serials, no_permissions_serials)."""
         res = self.run(["devices"], timeout_sec=15)
         authorized: List[str] = []
         unauthorized: List[str] = []
         offline: List[str] = []
+        no_permissions: List[str] = []
         if not res.ok:
-            return authorized, unauthorized, offline
+            return authorized, unauthorized, offline, no_permissions
         for line in res.stdout.splitlines():
             line = line.strip()
             if not line or line.startswith("List of devices"):
@@ -137,17 +138,20 @@ class AdbService:
             parts = line.split()
             if len(parts) < 2:
                 continue
-            serial, state = parts[0], parts[1]
-            if state == "device":
+            serial = parts[0]
+            rest = line[len(serial) :].strip().lower()
+            if rest.startswith("device"):
                 authorized.append(serial)
-            elif state == "unauthorized":
+            elif rest.startswith("unauthorized"):
                 unauthorized.append(serial)
-            elif state == "offline":
+            elif rest.startswith("offline"):
                 offline.append(serial)
-        return authorized, unauthorized, offline
+            elif rest.startswith("no permissions"):
+                no_permissions.append(serial)
+        return authorized, unauthorized, offline, no_permissions
 
     def is_device_connected(self) -> bool:
-        authorized, _, _ = self.list_devices()
+        authorized, _, _, _ = self.list_devices()
         connected = len(authorized) > 0
         self.logger.info(f"AdbService: Device connected: {connected}")
         return connected
@@ -214,18 +218,30 @@ class FastbootService:
             self.logger.exception("FastbootService.run", exc)
             return CommandResult(exit_code=1, stdout="", stderr=f"Failed to start Fastboot process: {exc}")
 
-    def list_devices(self) -> List[str]:
+    def list_devices_detailed(self) -> Tuple[List[str], List[str]]:
+        """Returns (fastboot_serials, no_permissions_serials)."""
         res = self.run(["devices"], timeout_sec=15)
         devices: List[str] = []
+        no_permissions: List[str] = []
         if not res.ok:
-            return devices
+            return devices, no_permissions
         for line in res.stdout.splitlines():
             line = line.strip()
             if not line:
                 continue
             parts = line.split()
-            if len(parts) >= 2 and parts[1] == "fastboot":
-                devices.append(parts[0])
+            if len(parts) < 2:
+                continue
+            serial = parts[0]
+            rest = line[len(serial) :].strip().lower()
+            if rest.startswith("fastboot"):
+                devices.append(serial)
+            elif rest.startswith("no permissions"):
+                no_permissions.append(serial)
+        return devices, no_permissions
+
+    def list_devices(self) -> List[str]:
+        devices, _ = self.list_devices_detailed()
         return devices
 
     def is_device_in_fastboot(self) -> bool:
@@ -245,11 +261,20 @@ class DeviceVerificationService:
     def verify_adb_connection(self, retries: int = 1, delay_sec: float = 1.5) -> Tuple[bool, str]:
         self.logger.info("Verifying ADB connection")
         for attempt in range(1, retries + 1):
-            authorized, unauthorized, offline = self.adb.list_devices()
+            authorized, unauthorized, offline, no_permissions = self.adb.list_devices()
             if authorized:
                 self.logger.info("ADB device connection verified")
                 return True, f"Device connected via ADB ({', '.join(authorized)})"
-            if unauthorized:
+            if no_permissions:
+                msg = (
+                    f"Device detected ({', '.join(no_permissions)}) but NO PERMISSIONS. "
+                    "Install/update udev rules ('./resources/scripts/setup_linux.sh --install-udev'), "
+                    "replug USB, and run 'adb kill-server'."
+                )
+                self.logger.warning(msg)
+                if attempt == retries:
+                    return False, msg
+            elif unauthorized:
                 msg = (
                     f"Device detected ({', '.join(unauthorized)}) but UNAUTHORIZED. "
                     "Accept the 'Allow USB debugging' dialog on your phone."
@@ -271,10 +296,18 @@ class DeviceVerificationService:
     def verify_fastboot_mode(self, retries: int = 1, delay_sec: float = 1.5) -> Tuple[bool, str]:
         self.logger.info("Verifying device in Fastboot mode")
         for attempt in range(1, retries + 1):
-            devices = self.fastboot.list_devices()
+            devices, no_permissions = self.fastboot.list_devices_detailed()
             if devices:
                 self.logger.info("Device is in Fastboot mode")
                 return True, f"Device is in Fastboot mode ({', '.join(devices)})"
+            if no_permissions:
+                msg = (
+                    f"Fastboot device detected ({', '.join(no_permissions)}) but NO PERMISSIONS. "
+                    "Install/update udev rules ('./resources/scripts/setup_linux.sh --install-udev') and replug USB."
+                )
+                self.logger.warning(msg)
+                if attempt == retries:
+                    return False, msg
             if attempt < retries:
                 self.logger.info(f"Fastboot verification attempt {attempt} failed, retrying...")
                 time.sleep(delay_sec)

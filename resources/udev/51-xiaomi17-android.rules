@@ -1,15 +1,20 @@
 # Xiaomi 17 Unlock & Flash Tool - Android ADB & Fastboot udev rules
 # Install to /etc/udev/rules.d/51-xiaomi17-android.rules and run:
-#   sudo udevadm control --reload-rules && sudo udevadm trigger
+#   sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=usb
+#
+# Note: Intentionally omits GROUP="plugdev" because distros such as Arch Linux
+# and Fedora do not create a plugdev group by default, and modern systemd-udevd
+# rejects rules referencing an unknown group. MODE="0666" + TAG+="uaccess" works
+# across Arch, Debian/Ubuntu, Fedora, and openSUSE.
 
 # Google / Generic Fastboot (18d1:d00d, 18d1:4ee0, etc.)
-SUBSYSTEM=="usb", ATTR{idVendor}=="18d1", MODE="0666", GROUP="plugdev", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTR{idVendor}=="18d1", MODE="0666", TAG+="uaccess"
 
 # Xiaomi (ADB, Fastboot, Recovery, MTP)
-SUBSYSTEM=="usb", ATTR{idVendor}=="2717", MODE="0666", GROUP="plugdev", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTR{idVendor}=="2717", MODE="0666", TAG+="uaccess"
 
 # Qualcomm (EDL / Diag / ADB)
-SUBSYSTEM=="usb", ATTR{idVendor}=="05c6", MODE="0666", GROUP="plugdev", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTR{idVendor}=="05c6", MODE="0666", TAG+="uaccess"
 
 # MediaTek
-SUBSYSTEM=="usb", ATTR{idVendor}=="0e8d", MODE="0666", GROUP="plugdev", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTR{idVendor}=="0e8d", MODE="0666", TAG+="uaccess"

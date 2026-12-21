@@ -1,0 +1,15 @@
+# Xiaomi 17 Unlock & Flash Tool - Android ADB & Fastboot udev rules
+# Install to /etc/udev/rules.d/51-xiaomi17-android.rules and run:
+#   sudo udevadm control --reload-rules && sudo udevadm trigger
+
+# Google / Generic Fastboot (18d1:d00d, 18d1:4ee0, etc.)
+SUBSYSTEM=="usb", ATTR{idVendor}=="18d1", MODE="0666", GROUP="plugdev", TAG+="uaccess"
+
+# Xiaomi (ADB, Fastboot, Recovery, MTP)
+SUBSYSTEM=="usb", ATTR{idVendor}=="2717", MODE="0666", GROUP="plugdev", TAG+="uaccess"
+
+# Qualcomm (EDL / Diag / ADB)
+SUBSYSTEM=="usb", ATTR{idVendor}=="05c6", MODE="0666", GROUP="plugdev", TAG+="uaccess"
+
+# MediaTek
+SUBSYSTEM=="usb", ATTR{idVendor}=="0e8d", MODE="0666", GROUP="plugdev", TAG+="uaccess"
